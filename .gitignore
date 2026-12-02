@@ -1,0 +1,5 @@
+.venv/
+.env
+seen.json
+__pycache__/
+*.pyc
