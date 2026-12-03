@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import requests
 
-from modem import SmsMessage
+from android_sms import SmsMessage
 
 
 def format_message(sms: SmsMessage) -> str:

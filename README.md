@@ -1,152 +1,150 @@
 # mf680-sms-bot
 
 MF680 (4G LTE Mobile WiFi, "cho'ntak modem") ichidagi SIM kartaga kelgan
-SMS'larni AT buyruqlari orqali o'qib, Telegram bot va/yoki webhook'ga
-forward qiladigan skript. Qurilmaning veb-admin panelida SMS funksiyasi
-yo'qligi uchun to'g'ridan-to'g'ri modemning USB AT-portiga ulaniladi.
+SMS'larni Telegram bot va/yoki webhook'ga forward qiladigan skript.
 
 > **Eslatma:** faqat **o'zingizning SIM kartangizga** keladigan kodlar
 > (shaxsiy tasdiqlash kodlari va h.k.) uchun ishlating. Boshqa birovning
 > hisobiga tegishli kodlarni ushlab olish uchun ishlatish — noqonuniy.
 
+## Kashfiyot: bu AT-modem emas, balki mini-Android qurilma
+
+Dastlab MF680'ga klassik AT buyruqlari (`AT+CMGL`) orqali ulanish
+rejalashtirilgan edi. Lekin qurilmani tekshirganda ma'lum bo'ldiki:
+
+- USB descriptor'ida **RNDIS** (tarmoq) va **ADB (Android Debug Bridge)**
+  interfeyslari bor — demak qurilma ichida AT-modem emas, to'liq **Android
+  4.4.4** (model: `MIFID`) ishlayotgan ekan.
+- ADB **hech qanday avtorizatsiyasiz** ulanadi (xavfsiz bo'lmagan/engineering
+  build — ishlab chiqaruvchi ADB'ni qulflamagan).
+- `shell` foydalanuvchisida `READ_SMS` ruxsati yo'q va root (`su`) ham yo'q,
+  shuning uchun SMS content provider'iga to'g'ridan-to'g'ri kira olmaymiz.
+- **Lekin** qurilmaning firmware'i har bir kelgan SMS'ni tizim logiga
+  (`logcat`, `SmsReceiverService` tegi ostida) **ochiq matn** holida yozib
+  qo'yadi:
+  ```
+  V/SmsReceiverService(1401): handleSmsReceived messageUri: content://sms/163, address: +998901234567, body: Test
+  ```
+  Shundan foydalanib SMS o'qiladi — READ_SMS ruxsati yoki root shart emas.
+
 ## Qanday ishlaydi
 
 ```
-MF680 (SIM) --USB--> Komputer --AT+CMGL--> modem.py --> forward.py --> Telegram/Webhook
+MF680 (Android, SIM) --USB/ADB--> logcat --parse--> main.py --> Telegram/Webhook
 ```
 
-`main.py` har necha soniyada (`POLL_INTERVAL`) modemdan SMS ro'yxatini
-so'raydi, yangilarini topadi, forward qiladi va (xohlasangiz) SIM
-xotirasidan o'chiradi.
+`main.py` har necha soniyada (`POLL_INTERVAL`) logcat buferini o'qiydi,
+yangi SMS yozuvlarini (`content://sms/<id>` bo'yicha, oldingisidan kattasi)
+topadi va forward qiladi. Ishga tushgandagi **eski** SMS'lar forward
+qilinmaydi — faqat shu paytdan keyin kelganlar.
 
 ## Talablar
 
 | Narsa | Izoh |
 | --- | --- |
-| macOS yoki Linux | Windows'da ham ishlaydi, faqat port nomi boshqacha (`COM3` kabi) |
-| Python 3.9 yoki undan yuqori | `python3 --version` bilan tekshiring |
-| USB hub (agar kompyuterda USB-A port yo'q bo'lsa, masalan MacBook Air) | |
+| macOS yoki Linux | Windows'da ham ishlashi mumkin, sinalmagan |
+| Python 3.9 yoki undan yuqori | |
+| USB hub (agar kompyuterda USB-A port yo'q bo'lsa) | |
 | MF680'dan kompyuterga **data** USB kabeli | Faqat quvvatlash kabeli ishlamaydi |
 | Telegram bot tokeni (ixtiyoriy) | Pastda qanday olish yozilgan |
+| **Homebrew/MacPorts/sudo — SHART EMAS** | Hammasi `pip` orqali, user-space'da |
 
 ## O'rnatish — boshidan oxirigacha
 
-### 1. Python borligini tekshirish
-
-```bash
-python3 --version
-```
-
-Agar o'rnatilmagan bo'lsa (macOS): [python.org](https://www.python.org/downloads/)
-dan yuklab oling yoki `brew install python3` (Homebrew bo'lsa).
-
-### 2. Repo'ni olish
+### 1. Repo'ni olish va virtual muhit
 
 ```bash
 git clone https://github.com/b1laldev/mf680-sms-bot.git
 cd mf680-sms-bot
-```
-
-### 3. Virtual muhit va kutubxonalar
-
-```bash
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 4. MF680'ni ulash
+### 2. macOS'da libusb muammosi (avtomatik hal qilinadi)
 
-USB hub orqali MF680'ni **data kabeli** bilan kompyuterga ulang (faqat
-quvvatlash kabeli bo'lsa, qurilma port sifatida ko'rinmaydi).
+`python-libusb1` (`usb1` moduli) tizimda libusb-1.0 kutubxonasini
+(odatda Homebrew bilan keladi) qidiradi. Biz buni **pip orqali** olib
+kelamiz (`libusb` paketi binary dylib'ni o'z ichiga oladi) va
+`usb_backend_fix.py` uni avtomatik kerakli joyga nusxalaydi — Homebrew
+shart emas. Bu `android_sms.py` va `doctor.py` ishga tushganda avtomatik
+bajariladi, qo'lda hech narsa qilish kerak emas.
 
-### 5. Portni topish
+### 3. MF680'ni ulash
+
+USB hub orqali MF680'ni **data kabeli** bilan kompyuterga ulang. Tekshirish
+(macOS): `system_profiler SPUSBDataType` buyrug'ida VID `05c6` PID `9024`,
+nomi `Android` bo'lgan qurilma ko'rinishi kerak.
+
+### 4. Ulanishni tekshirish
 
 ```bash
 python3 doctor.py
 ```
 
-Bu skript barcha `/dev/cu.*` (yoki Linux'da `/dev/ttyUSB*`) portlarni va
-bir nechta baud tezlikni sinab, `AT` buyrug'iga `OK` qaytargan portni
-topib beradi. Masalan: `/dev/cu.usbmodem1101`.
+Birinchi marta ishga tushganda `adbkey`/`adbkey.pub` (ADB kalit juftligi)
+avtomatik yaratiladi. Muvaffaqiyatli bo'lsa, qurilma modeli va hozirgi
+logcat'dagi SMS soni chiqadi.
 
-### 6. Sozlash (`.env`)
+### 5. Sozlash (`.env`)
 
 ```bash
 cp .env.example .env
 ```
 
-`.env` faylini oching va to'ldiring:
+`.env` faylini oching va to'ldiring: `TELEGRAM_BOT_TOKEN` /
+`TELEGRAM_CHAT_ID` va/yoki `WEBHOOK_URL`.
 
-- `MODEM_PORT` — 5-qadamda topilgan port
-- `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` — pastga qarang
-- `WEBHOOK_URL` — ixtiyoriy, agar o'z serveringizga ham yubormoqchi bo'lsangiz
-
-### 7. Telegram bot yaratish (ixtiyoriy, lekin eng oson yo'l)
+### 6. Telegram bot yaratish (ixtiyoriy, lekin eng oson yo'l)
 
 1. Telegram'da [@BotFather](https://t.me/BotFather) ga yozing, `/newbot`
-   buyrug'ini yuboring, nom bering — sizga **token** beradi
-   (`123456:ABC-DEF...` ko'rinishida). Shuni `TELEGRAM_BOT_TOKEN` ga yozing.
-2. O'z chat ID'ingizni bilish uchun [@userinfobot](https://t.me/userinfobot)
-   ga `/start` yozing — u sizning ID raqamingizni qaytaradi. Shuni
-   `TELEGRAM_CHAT_ID` ga yozing.
-3. Yangi botingizga Telegram'da **bitta marta** `/start` deb yozing
-   (aks holda bot sizga xabar yubora olmaydi).
+   buyrug'ini yuboring, nom bering — sizga **token** beradi. Shuni
+   `TELEGRAM_BOT_TOKEN` ga yozing.
+2. [@userinfobot](https://t.me/userinfobot) ga `/start` yozib, o'z chat
+   ID'ingizni bilib oling, `TELEGRAM_CHAT_ID` ga yozing.
+3. Yangi botingizga Telegram'da **bitta marta** `/start` deb yozing.
 
-### 8. Ishga tushirish
+### 7. Ishga tushirish
 
 ```bash
 python3 main.py
 ```
 
-Konsolda `Modemga ulandi.` ko'rinsa — tayyor. Endi SIM'ga SMS kelganda bir
+`ADB orqali qurilmaga ulandi.` ko'rinsa — tayyor. SIM'ga SMS kelganda bir
 necha soniya ichida Telegram'ga/webhook'ga tushadi.
 
-## Doimiy fonda ishlashi uchun (macOS, ixtiyoriy)
+## Xavfsizlik haqida eslatma
 
-Kompyuterni qayta ishga tushirganda ham avtomatik ishlashi uchun `launchd`
-orqali sozlash mumkin — `~/Library/LaunchAgents/com.mf680.smsbot.plist`
-fayli yarating:
-
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>com.mf680.smsbot</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/Users/USERNAME/Documents/code/mf680-sms-bot/.venv/bin/python3</string>
-    <string>/Users/USERNAME/Documents/code/mf680-sms-bot/main.py</string>
-  </array>
-  <key>WorkingDirectory</key><string>/Users/USERNAME/Documents/code/mf680-sms-bot</string>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-</dict>
-</plist>
-```
-
-So'ngra: `launchctl load ~/Library/LaunchAgents/com.mf680.smsbot.plist`
+Bu qurilmada ADB **hech qanday autentifikatsiyasiz** ulanishga ruxsat
+beradi — bu ishlab chiqaruvchining xatosi (yoki ataylab qoldirilgan debug
+imkoniyati). Amalda bu degani: **shu qurilmaga USB orqali ulangan har
+qanday kompyuter** unga to'liq shell darajasida kira oladi. Agar bu
+qurilmani ishonchsiz joyda (masalan umumiy/notanish USB zaryadlash
+stantsiyasida) zaryadlasangiz, nazariy jihatdan ma'lumotlaringiz xavf
+ostida bo'lishi mumkin — shu sababli faqat o'z kabelingiz/zaryadlagichingiz
+bilan ishlating.
 
 ## Muammolarni bartaraf etish
 
 | Muammo | Yechim |
 | --- | --- |
-| `doctor.py` hech qanday port topmadi | Boshqa (data) kabel sinang; hub/kompyuter qayta ulang; `system_profiler SPUSBDataType` (macOS) bilan qurilma ko'rinayotganini tekshiring |
-| Port topildi, lekin `main.py`da `CMGL xato` | Modem text rejimni (`AT+CMGF=1`) qo'llamasligi mumkin — `modem.py`ni PDU rejimiga moslashtirish kerak bo'ladi |
-| Telegram'ga xabar bormayapti | Botga avval `/start` yozganingizni, token/chat ID to'g'ri yozilganini tekshiring |
-| Bir xil SMS qayta-qayta yuborilyapti | `DELETE_AFTER_FORWARD=true` qiling yoki `seen.json` faylini tekshiring |
+| `doctor.py`: "ULANMADI" | Data kabel ekanini, hub orqali qurilma `system_profiler`'da ko'rinishini tekshiring |
+| `FileNotFoundError: cannot find a suitable libusb` | `usb_backend_fix.ensure_libusb_available()` ishlamagan — `pip install -r requirements.txt` to'liq o'tganini tekshiring |
+| Telegram'ga xabar bormayapti | Botga avval `/start` yozganingizni, token/chat ID to'g'riligini tekshiring |
+| Yangi SMS forward bo'lmayapti | `state.json`'ni o'chirib qayta ishga tushiring (lekin bu eski SMS'larni ham forward qilib yuborishi mumkin) |
 
 ## Fayllar
 
 | Fayl | Vazifasi |
 | --- | --- |
-| `doctor.py` | Portni topish va AT buyrug'ini sinash |
-| `modem.py` | AT/seriya qatlami: SMS o'qish, o'chirish |
+| `usb_backend_fix.py` | libusb dylib'ni pip paketidan avtomatik joylashtirish |
+| `android_sms.py` | ADB ulanish + logcat'dan SMS parslash |
+| `doctor.py` | Ulanishni bir martalik tekshirish |
 | `forward.py` | Telegram/webhook'ga yuborish |
-| `main.py` | Asosiy doimiy loop, dedup, qayta ulanish |
-| `seen.json` | Allaqachon forward qilingan SMS'lar hash ro'yxati (avtomatik yaraladi, commit qilinmaydi) |
+| `main.py` | Asosiy doimiy loop, state, qayta ulanish |
+| `state.json` | Oxirgi forward qilingan SMS id (avtomatik yaraladi, commit qilinmaydi) |
+| `adbkey` / `adbkey.pub` | ADB autentifikatsiya kaliti (avtomatik yaraladi, commit qilinmaydi) |
 
 ## Litsenziya
 

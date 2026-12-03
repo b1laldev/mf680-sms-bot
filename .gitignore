@@ -1,5 +1,8 @@
 .venv/
 .env
 seen.json
+state.json
+adbkey
+adbkey.pub
 __pycache__/
 *.pyc
