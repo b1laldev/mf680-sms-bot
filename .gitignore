@@ -2,6 +2,7 @@
 .env
 seen.json
 state.json
+sms_store.db
 adbkey
 adbkey.pub
 __pycache__/

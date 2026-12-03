@@ -1,47 +1,41 @@
 #!/usr/bin/env python3
-"""MF680'dagi SIM'ga kelgan SMS'larni ADB/logcat orqali o'qib, Telegram
-bot va/yoki webhook'ga forward qiladi.
+"""MF680'dagi SIM'ga kelgan SMS'larni ADB/logcat orqali o'qib:
 
-Doimiy ishlaydigan jarayon: har POLL_INTERVAL soniyada logcat buferini
-tekshiradi, yangi SMS topsa forward qiladi.
+  1) mahalliy SQLite'da saqlaydi (internet bo'lsa ham, bo'lmasa ham),
+  2) web-dashboard orqali ko'rsatadi (LAN orqali, telefon brauzeridan),
+  3) internet bo'lsa Telegram bot/webhook'ga ham forward qiladi.
 """
 from __future__ import annotations
 
-import json
 import os
+import threading
 import time
-from pathlib import Path
 
 from dotenv import load_dotenv
 
-from android_sms import connect, read_all_sms
-from forward import format_message, send_telegram, send_webhook
+load_dotenv()  # web_app/storage import vaqtida env o'qigani uchun bu yerda, boshida bo'lishi kerak
 
-STATE_FILE = Path(__file__).parent / "state.json"
-
-
-def load_last_id() -> int | None:
-    if STATE_FILE.exists():
-        return json.loads(STATE_FILE.read_text()).get("last_sms_id")
-    return None
-
-
-def save_last_id(last_id: int) -> None:
-    STATE_FILE.write_text(json.dumps({"last_sms_id": last_id}))
+import storage  # noqa: E402
+import web_app  # noqa: E402
+from android_sms import connect, read_all_sms  # noqa: E402
+from forward import format_message, send_telegram, send_webhook  # noqa: E402
 
 
 def run() -> None:
-    load_dotenv()
-
     poll_interval = float(os.getenv("POLL_INTERVAL", "5"))
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
     chat_id = os.getenv("TELEGRAM_CHAT_ID")
     webhook_url = os.getenv("WEBHOOK_URL")
+    web_port = int(os.getenv("WEB_PORT", "8765"))
 
-    if not bot_token and not webhook_url:
-        raise SystemExit("TELEGRAM_BOT_TOKEN yoki WEBHOOK_URL dan kamida bittasi kerak (.env)")
+    storage.init_db()
 
-    last_id = load_last_id()
+    web_thread = threading.Thread(target=web_app.run, args=(web_port,), daemon=True)
+    web_thread.start()
+    print(f"Web-dashboard: http://<shu-kompyuter-IP>:{web_port}/ (LAN orqali, telefon brauzeridan ham ochiladi)")
+
+    last_id = storage.get_last_sms_id()
+    bootstrapped = last_id > 0
 
     while True:
         try:
@@ -52,12 +46,12 @@ def run() -> None:
             time.sleep(5)
             continue
 
-        if last_id is None:
+        if not bootstrapped:
             # Birinchi ishga tushganda logcat'da turgan ESKI SMS'larni forward
             # qilmaymiz — faqat shu paytdan keyingi eng katta id'ni asos qilib olamiz.
             existing = read_all_sms(device)
             last_id = max((m.sms_id for m in existing), default=0)
-            save_last_id(last_id)
+            bootstrapped = True
             print(f"Boshlang'ich holat: last_sms_id={last_id} (eski SMS'lar o'tkazib yuborildi)")
 
         try:
@@ -66,20 +60,16 @@ def run() -> None:
                 messages.sort(key=lambda m: m.sms_id)
 
                 for sms in messages:
-                    text = format_message(sms)
-                    ok = True
+                    sent_ok = False
                     if bot_token and chat_id:
-                        ok = send_telegram(bot_token, chat_id, text) and ok
+                        sent_ok = send_telegram(bot_token, chat_id, format_message(sms)) or sent_ok
                     if webhook_url:
-                        ok = send_webhook(webhook_url, sms) and ok
+                        sent_ok = send_webhook(webhook_url, sms) or sent_ok
 
-                    if ok:
-                        last_id = sms.sms_id
-                        save_last_id(last_id)
-                        print(f"Forward qilindi: {sms.sender} -> {sms.body!r}")
-                    else:
-                        print(f"Forward MUVAFFAQIYATSIZ, keyingi aylanishda qayta urinamiz: {sms.sender}")
-                        break  # tartibni buzmaslik uchun shu yerda to'xtaymiz
+                    storage.save_message(sms.sms_id, sms.sender, sms.timestamp, sms.body, sent_ok)
+                    last_id = sms.sms_id
+                    status = "forward qilindi" if sent_ok else "saqlandi (faqat web-dashboard'da, forward muvaffaqiyatsiz/sozlanmagan)"
+                    print(f"{status}: {sms.sender} -> {sms.body!r}")
 
                 time.sleep(poll_interval)
         except Exception as exc:  # noqa: BLE001

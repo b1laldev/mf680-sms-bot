@@ -30,13 +30,37 @@ rejalashtirilgan edi. Lekin qurilmani tekshirganda ma'lum bo'ldiki:
 ## Qanday ishlaydi
 
 ```
-MF680 (Android, SIM) --USB/ADB--> logcat --parse--> main.py --> Telegram/Webhook
+                                  +--> SQLite (sms_store.db) --> web-dashboard (LAN, telefon)
+MF680 (Android, SIM) --USB/ADB--> logcat --parse--> main.py --|
+                                  +--> Telegram bot / webhook (internet bo'lsa)
 ```
 
 `main.py` har necha soniyada (`POLL_INTERVAL`) logcat buferini o'qiydi,
 yangi SMS yozuvlarini (`content://sms/<id>` bo'yicha, oldingisidan kattasi)
-topadi va forward qiladi. Ishga tushgandagi **eski** SMS'lar forward
-qilinmaydi — faqat shu paytdan keyin kelganlar.
+topadi. Har bir yangi SMS **avval mahalliy SQLite'ga saqlanadi** (internet
+bor-yo'qligidan qat'iy nazar), so'ngra agar Telegram token/chat ID yoki
+webhook sozlangan bo'lsa — forward qilinadi. Ishga tushgandagi **eski**
+SMS'lar forward qilinmaydi — faqat shu paytdan keyin kelganlar.
+
+### Web-dashboard (internet yo'q bo'lsa ham)
+
+`main.py` ishga tushganda o'zi bilan birga kichik Flask web-server
+(`web_app.py`) ham ko'taradi — shu kompyuter bilan bir Wi-Fi/LAN'da bo'lgan
+har qanday telefon/noutbukdan brauzer orqali ochiladi:
+
+```
+http://<shu-kompyuterning-LAN-IP-manzili>:8765/
+```
+
+(`main.py` ishga tushganda konsolda aniq manzilni chiqaradi; `WEB_PORT`
+orqali portni o'zgartirish mumkin.)
+
+- Birinchi marta kirishda **kirish kodi** (`DASHBOARD_ACCESS_CODE`, `.env`'da)
+  so'raladi. To'g'ri kod kiritilsa, cookie orqali **1 yil davomida** eslab
+  qoladi — har safar qayta so'ramaydi.
+- Sahifa mobilga mos (responsive), 4 soniyada bir avtomatik yangilanadi,
+  har bir SMS yonida Telegram'ga yuborilgan/yuborilmaganini ko'rsatadi.
+- Butunlay LAN ichida ishlaydi — internet shart emas.
 
 ## Talablar
 
@@ -93,8 +117,19 @@ logcat'dagi SMS soni chiqadi.
 cp .env.example .env
 ```
 
-`.env` faylini oching va to'ldiring: `TELEGRAM_BOT_TOKEN` /
-`TELEGRAM_CHAT_ID` va/yoki `WEBHOOK_URL`.
+`.env` faylini oching va to'ldiring:
+
+- `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` va/yoki `WEBHOOK_URL` — ixtiyoriy,
+  internet bo'lganda forward qilish uchun.
+- `DASHBOARD_ACCESS_CODE` — web-dashboard'ga kirish kodi, o'zingiz tanlang.
+- `FLASK_SECRET_KEY` — tasodifiy maxfiy kalit:
+  ```bash
+  python3 -c "import secrets; print(secrets.token_hex(32))"
+  ```
+- `WEB_PORT` — standart `8765`, xohlasangiz o'zgartiring.
+
+**`.env` fayli hech qachon git'ga chiqmaydi** (`.gitignore`'da) — tokenlar
+va kirish kodi faqat shu kompyuterda qoladi.
 
 ### 6. Telegram bot yaratish (ixtiyoriy, lekin eng oson yo'l)
 
@@ -111,8 +146,10 @@ cp .env.example .env
 python3 main.py
 ```
 
-`ADB orqali qurilmaga ulandi.` ko'rinsa — tayyor. SIM'ga SMS kelganda bir
-necha soniya ichida Telegram'ga/webhook'ga tushadi.
+`ADB orqali qurilmaga ulandi.` va web-dashboard manzili ko'rinsa — tayyor.
+SIM'ga SMS kelganda bir necha soniya ichida SQLite'ga saqlanadi (darhol
+dashboard'da ko'rinadi) va internet bo'lsa Telegram'ga/webhook'ga ham
+tushadi.
 
 ## Xavfsizlik haqida eslatma
 
@@ -132,7 +169,8 @@ bilan ishlating.
 | `doctor.py`: "ULANMADI" | Data kabel ekanini, hub orqali qurilma `system_profiler`'da ko'rinishini tekshiring |
 | `FileNotFoundError: cannot find a suitable libusb` | `usb_backend_fix.ensure_libusb_available()` ishlamagan — `pip install -r requirements.txt` to'liq o'tganini tekshiring |
 | Telegram'ga xabar bormayapti | Botga avval `/start` yozganingizni, token/chat ID to'g'riligini tekshiring |
-| Yangi SMS forward bo'lmayapti | `state.json`'ni o'chirib qayta ishga tushiring (lekin bu eski SMS'larni ham forward qilib yuborishi mumkin) |
+| Dashboard ochilmayapti | Telefon va kompyuter bir xil Wi-Fi/LAN'da ekanini, portni (`WEB_PORT`) to'g'ri yozganingizni tekshiring |
+| Dashboard kirish kodini unutdim | `.env` faylidagi `DASHBOARD_ACCESS_CODE`'ni ochib ko'ring |
 
 ## Fayllar
 
@@ -142,8 +180,10 @@ bilan ishlating.
 | `android_sms.py` | ADB ulanish + logcat'dan SMS parslash |
 | `doctor.py` | Ulanishni bir martalik tekshirish |
 | `forward.py` | Telegram/webhook'ga yuborish |
-| `main.py` | Asosiy doimiy loop, state, qayta ulanish |
-| `state.json` | Oxirgi forward qilingan SMS id (avtomatik yaraladi, commit qilinmaydi) |
+| `storage.py` | SQLite'da SMS'larni saqlash (dashboard + dublikat nazorati uchun manba) |
+| `web_app.py` | Mobilga mos web-dashboard (kirish kodi + cookie orqali login) |
+| `main.py` | Asosiy doimiy loop: ADB, saqlash, forward, web-server |
+| `sms_store.db` | SQLite ma'lumotlar bazasi (avtomatik yaraladi, commit qilinmaydi) |
 | `adbkey` / `adbkey.pub` | ADB autentifikatsiya kaliti (avtomatik yaraladi, commit qilinmaydi) |
 
 ## Litsenziya
