@@ -73,6 +73,11 @@ DASHBOARD_PAGE = """
   nav { display:flex; gap:10px; margin-bottom:16px; }
   nav a { flex:1; text-align:center; padding:10px; border-radius:10px; background:#1a1d24;
           color:#9ca3af; text-decoration:none; font-size:13px; }
+  #search { width:100%; box-sizing:border-box; padding:12px; font-size:15px; border-radius:10px;
+            border:1px solid #333; background:#1a1d24; color:#fff; margin-bottom:14px; }
+  .copy-btn { font-size:11px; padding:2px 8px; border-radius:6px; border:1px solid #333;
+              background:#0f1115; color:#9ca3af; margin-left:6px; }
+  .copy-btn.copied { color:#6ee7b7; border-color:#064e3b; }
 </style>
 </head>
 <body>
@@ -81,15 +86,44 @@ DASHBOARD_PAGE = """
     <a href="/settings">Sozlamalar</a>
   </nav>
   <h1>Kelgan SMS'lar</h1>
+  <input id="search" placeholder="Qidirish (yuboruvchi yoki matn)...">
   <div id="list"></div>
   <div class="empty" id="empty" style="display:none">Hozircha SMS yo'q</div>
 <script>
 document.getElementById('panel-link').href =
   `${location.protocol}//${location.hostname}:__PANEL_PORT__/`;
 
-async function load() {
-  const res = await fetch('/api/messages');
-  const data = await res.json();
+if (window.Notification && Notification.permission === 'default') {
+  Notification.requestPermission();
+}
+
+function beep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    osc.frequency.value = 880;
+    osc.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+  } catch (e) {}
+}
+
+function notifyNew(sms) {
+  beep();
+  if (window.Notification && Notification.permission === 'granted') {
+    new Notification('Yangi SMS: ' + sms.sender, { body: sms.body });
+  }
+}
+
+let allMessages = [];
+let seenIds = new Set();
+let firstLoad = true;
+
+function render() {
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const data = !q ? allMessages : allMessages.filter(
+    m => m.sender.toLowerCase().includes(q) || m.body.toLowerCase().includes(q)
+  );
   const list = document.getElementById('list');
   const empty = document.getElementById('empty');
   if (data.length === 0) { list.innerHTML = ''; empty.style.display = 'block'; return; }
@@ -98,11 +132,42 @@ async function load() {
     <div class="msg">
       <div class="meta">
         <span>${m.sender}</span>
-        <span>${m.sms_timestamp}</span>
+        <span>${m.sms_timestamp.slice(0, 11)}</span>
       </div>
       <div class="body">${m.body.replace(/</g, '&lt;')}</div>
+      <button class="copy-btn" data-id="${m.sms_id}">Nusxa olish</button>
       <span class="tg ${m.telegram_sent ? 'sent' : 'notsent'}">${m.telegram_sent ? 'Telegram: yuborildi' : 'Telegram: yuborilmadi'}</span>
     </div>`).join('');
+}
+
+document.getElementById('list').addEventListener('click', async (e) => {
+  const btn = e.target.closest('.copy-btn');
+  if (!btn) return;
+  const id = Number(btn.dataset.id);
+  const sms = allMessages.find(m => m.sms_id === id);
+  if (!sms) return;
+  try {
+    await navigator.clipboard.writeText(sms.body);
+    btn.textContent = 'Nusxalandi';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Nusxa olish'; btn.classList.remove('copied'); }, 1500);
+  } catch (e) {}
+});
+
+document.getElementById('search').addEventListener('input', render);
+
+async function load() {
+  const res = await fetch('/api/messages');
+  allMessages = await res.json();
+
+  if (!firstLoad) {
+    const fresh = allMessages.filter(m => !seenIds.has(m.sms_id));
+    fresh.forEach(notifyNew);
+  }
+  allMessages.forEach(m => seenIds.add(m.sms_id));
+  firstLoad = false;
+
+  render();
 }
 load();
 setInterval(load, 4000);
