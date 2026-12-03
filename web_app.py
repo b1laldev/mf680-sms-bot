@@ -10,11 +10,15 @@ from flask import Flask, jsonify, redirect, request, session
 
 import storage
 
+PANEL_PORT = int(os.environ.get("PANEL_PORT", "8766"))
+
 app = Flask(__name__)
 app.secret_key = os.environ["FLASK_SECRET_KEY"]
 app.permanent_session_lifetime = __import__("datetime").timedelta(days=365)
 
-ACCESS_CODE = os.environ["DASHBOARD_ACCESS_CODE"]
+
+def _access_code() -> str:
+    return storage.get_setting("access_code", os.environ["DASHBOARD_ACCESS_CODE"])
 
 LOGIN_PAGE = """
 <!doctype html>
@@ -66,13 +70,23 @@ DASHBOARD_PAGE = """
   .tg.sent { background:#064e3b; color:#6ee7b7; }
   .tg.notsent { background:#422006; color:#fbbf24; }
   .empty { color:#6b7280; text-align:center; margin-top:40px; }
+  nav { display:flex; gap:10px; margin-bottom:16px; }
+  nav a { flex:1; text-align:center; padding:10px; border-radius:10px; background:#1a1d24;
+          color:#9ca3af; text-decoration:none; font-size:13px; }
 </style>
 </head>
 <body>
+  <nav>
+    <a href="#" id="panel-link">Qurilma paneli</a>
+    <a href="/settings">Sozlamalar</a>
+  </nav>
   <h1>Kelgan SMS'lar</h1>
   <div id="list"></div>
   <div class="empty" id="empty" style="display:none">Hozircha SMS yo'q</div>
 <script>
+document.getElementById('panel-link').href =
+  `${location.protocol}//${location.hostname}:__PANEL_PORT__/`;
+
 async function load() {
   const res = await fetch('/api/messages');
   const data = await res.json();
@@ -106,7 +120,7 @@ def _logged_in() -> bool:
 def login():
     err = ""
     if request.method == "POST":
-        if request.form.get("code", "").strip() == ACCESS_CODE:
+        if request.form.get("code", "").strip() == _access_code():
             session.permanent = True
             session["authed"] = True
             return redirect("/")
@@ -118,7 +132,64 @@ def login():
 def dashboard():
     if not _logged_in():
         return redirect("/login")
-    return DASHBOARD_PAGE
+    return DASHBOARD_PAGE.replace("__PANEL_PORT__", str(PANEL_PORT))
+
+
+SETTINGS_PAGE = """
+<!doctype html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sozlamalar</title>
+<style>
+  body { font-family: -apple-system, system-ui, sans-serif; background:#0f1115; color:#e6e6e6;
+         margin:0; padding:16px; }
+  a.back { color:#9ca3af; font-size:13px; text-decoration:none; display:inline-block; margin-bottom:16px; }
+  h1 { font-size:18px; margin:0 0 16px; }
+  label { font-size:13px; color:#9ca3af; display:block; margin:14px 0 6px; }
+  input { width:100%; box-sizing:border-box; padding:12px; font-size:16px; border-radius:10px;
+          border:1px solid #333; background:#1a1d24; color:#fff; }
+  button { width:100%; padding:14px; font-size:16px; border:none; border-radius:10px;
+           background:#3b82f6; color:#fff; font-weight:600; margin-top:18px; }
+  .ok { color:#6ee7b7; margin-top:12px; }
+  .err { color:#f87171; margin-top:12px; }
+</style>
+</head>
+<body>
+  <a class="back" href="/">&larr; Orqaga</a>
+  <h1>Kirish kodini o'zgartirish</h1>
+  <form method="post">
+    <label>Eski kod</label>
+    <input name="old_code" autocomplete="off">
+    <label>Yangi kod</label>
+    <input name="new_code" autocomplete="off">
+    __MSG__
+    <button type="submit">Saqlash</button>
+  </form>
+</body>
+</html>
+"""
+
+
+@app.route("/settings", methods=["GET", "POST"])
+def settings():
+    if not _logged_in():
+        return redirect("/login")
+
+    msg = ""
+    if request.method == "POST":
+        old_code = request.form.get("old_code", "").strip()
+        new_code = request.form.get("new_code", "").strip()
+        if old_code != _access_code():
+            msg = '<div class="err">Eski kod noto\'g\'ri</div>'
+        elif not new_code:
+            msg = '<div class="err">Yangi kod bo\'sh bo\'lmasin</div>'
+        else:
+            storage.set_setting("access_code", new_code)
+            msg = '<div class="ok">Saqlandi. Keyingi kirishda yangi koddan foydalaning.</div>'
+
+    return SETTINGS_PAGE.replace("__MSG__", msg)
 
 
 @app.route("/api/messages")

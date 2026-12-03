@@ -61,6 +61,32 @@ orqali portni o'zgartirish mumkin.)
 - Sahifa mobilga mos (responsive), 4 soniyada bir avtomatik yangilanadi,
   har bir SMS yonida Telegram'ga yuborilgan/yuborilmaganini ko'rsatadi.
 - Butunlay LAN ichida ishlaydi — internet shart emas.
+- Oson eslab qolish uchun `http://mf680.local:8765/` nomi ham e'lon qilinadi
+  (mDNS/Bonjour orqali, sudo kerak emas). Ba'zi Android brauzerlarda
+  `.local` nomlar ishlamasligi mumkin — shunday holatda IP manzilni ishlating.
+- **Sozlamalar** sahifasida (`/settings`) kirish kodini o'zingiz o'zgartira
+  olasiz (eski kodni tasdiqlab).
+
+### Qurilmaning o'z admin paneli (WiFi sozlamalari)
+
+MF680'ning o'zi 192.168.100.1'da (ichkarida port 8000) to'liq admin panel
+(WiFi SSID/parol, LTE band va h.k.) taqdim etadi. Mac'da bu tarmoqqa
+to'g'ridan-to'g'ri RNDIS orqali kirib bo'lmaydi (drayver yo'q, sudo kerak
+bo'lardi) — shuning uchun bu panel **ADB/USB orqali tunnel qilinib**,
+dashboard'dagi "Qurilma paneli" tugmasi orqali alohida portda
+(`http://<IP>:8766/`) ko'rsatiladi. Bir xil login/cookie bilan ishlaydi.
+
+### Hozircha ishlamaydigan/qo'shilmagan narsalar
+
+- **Ovozli qo'ng'iroq (ikki tomonlama gaplashish)** — texnik jihatdan
+  imkonsiz: qurilmaning USB tuzilishida audio interfeys umuman yo'q
+  (faqat RNDIS + ADB), ovozni USB orqali uzatib bo'lmaydi.
+- **SMS yuborish** (dashboard'dan) — rasmiy Android API orqali bloklangan
+  (SEND_SMS ruxsati shell'da yo'q); past darajadagi binder-hiyla sinaldi,
+  lekin ishlamadi (xato ham chiqmadi, shunchaki hech narsa yubormadi).
+- **Qo'ng'iroqlar tarixi** — content provider orqali bloklangan (xuddi
+  SMS o'qish avval bloklangani kabi). Logcat orqali o'qish mumkinligini
+  tekshirish uchun hali hech bo'lmaganda bitta haqiqiy qo'ng'iroq kerak.
 
 ## Talablar
 
@@ -181,8 +207,12 @@ bilan ishlating.
 | `doctor.py` | Ulanishni bir martalik tekshirish |
 | `forward.py` | Telegram/webhook'ga yuborish |
 | `storage.py` | SQLite'da SMS'larni saqlash (dashboard + dublikat nazorati uchun manba) |
-| `web_app.py` | Mobilga mos web-dashboard (kirish kodi + cookie orqali login) |
-| `main.py` | Asosiy doimiy loop: ADB, saqlash, forward, web-server |
+| `web_app.py` | Mobilga mos web-dashboard (kirish kodi + cookie orqali login, sozlamalar) |
+| `device_link.py` | ADB ulanishni va lock'ni butun dastur bo'ylab umumiy qilish |
+| `adb_tcp.py` | ADB/USB ustida xom TCP tunnel (admin panelga yetish uchun) |
+| `panel_proxy.py` | Qurilmaning 192.168.100.1 admin panelini LAN'ga proksi qilish |
+| `mdns.py` | `mf680.local` nomini LAN'ga e'lon qilish (Bonjour/mDNS) |
+| `main.py` | Asosiy doimiy loop: ADB, saqlash, forward, web-server, proksi |
 | `sms_store.db` | SQLite ma'lumotlar bazasi (avtomatik yaraladi, commit qilinmaydi) |
 | `adbkey` / `adbkey.pub` | ADB autentifikatsiya kaliti (avtomatik yaraladi, commit qilinmaydi) |
 

@@ -20,6 +20,10 @@ CREATE TABLE IF NOT EXISTS messages (
     telegram_sent INTEGER NOT NULL DEFAULT 0,
     received_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 
 
@@ -35,7 +39,7 @@ class StoredMessage:
 
 def init_db() -> None:
     with closing(sqlite3.connect(DB_PATH)) as conn:
-        conn.execute(_SCHEMA)
+        conn.executescript(_SCHEMA)
         conn.commit()
 
 
@@ -51,6 +55,22 @@ def save_message(sms_id: int, sender: str, timestamp: str, body: str, telegram_s
             "INSERT OR IGNORE INTO messages (sms_id, sender, sms_timestamp, body, telegram_sent) "
             "VALUES (?, ?, ?, ?, ?)",
             (sms_id, sender, timestamp, body, int(telegram_sent)),
+        )
+        conn.commit()
+
+
+def get_setting(key: str, default: str) -> str:
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+        return row[0] if row else default
+
+
+def set_setting(key: str, value: str) -> None:
+    with closing(sqlite3.connect(DB_PATH)) as conn:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
         )
         conn.commit()
 

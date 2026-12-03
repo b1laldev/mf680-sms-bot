@@ -51,9 +51,8 @@ def connect(auth_timeout_s: float = 10.0) -> AdbDeviceUsb:
     return device
 
 
-def read_all_sms(device: AdbDeviceUsb) -> list[SmsMessage]:
-    """Hozirgi logcat buferidagi barcha SMS yozuvlarini qaytaradi (eskisi ham)."""
-    raw = device.shell("logcat -d -v time 2>&1")
+def parse_sms_log(raw: str) -> list[SmsMessage]:
+    """Logcat matnidan barcha SMS yozuvlarini ajratib oladi (eskisi ham)."""
     messages: list[SmsMessage] = []
     for line in raw.splitlines():
         m = SMS_LOG_RE.search(line)
@@ -67,3 +66,8 @@ def read_all_sms(device: AdbDeviceUsb) -> list[SmsMessage]:
                 )
             )
     return messages
+
+
+def read_all_sms(device: AdbDeviceUsb) -> list[SmsMessage]:
+    """Hozirgi logcat buferidagi barcha SMS yozuvlarini qaytaradi (eskisi ham)."""
+    return parse_sms_log(device.shell("logcat -d -v time 2>&1"))
